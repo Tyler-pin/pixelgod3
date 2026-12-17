@@ -31,6 +31,7 @@ PG.demarrer = function () {
   PG.entrees.init(canvas);
   PG.initMinimap();
   PG.construireBarreOutils(document.getElementById('outils-liste'));
+  PG.decorerIcones(); /* insère les dessins pixel dans la barre supérieure et les modales */
 
   /* Boutons de la barre supérieure */
   document.getElementById('btn-pause').onclick = () => PG.basculerPause();

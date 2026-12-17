@@ -1,5 +1,8 @@
 /* ============================================================
-   PixelGod — Barre d'outils divine (onglets en bas d'écran)
+   PixelGod — Barre d'outils divine (dock du bas, refonte)
+   Interface en cartes illustrées : chaque outil, terrain ou
+   espèce est représenté par un dessin pixel généré en code
+   (game/moteur/icones.js) à côté de son nom.
    Onglets : Monde, Royaumes, Créatures, Désastres, Destruction,
    Temps. Chaque outil est appliqué par PG.appliquerOutil(x, y).
    ============================================================ */
@@ -11,148 +14,238 @@ PG.outilActif = null;          /* {id, ...} */
 PG.modeInspecteur = false;
 PG.selection = null;           /* {type, ref} pour l'inspecteur */
 PG._fusionMemo = null;         /* premier royaume cliqué pour la fusion */
+PG._ongletActif = 'monde';
 
+/* ---------- Définition des outils ----------
+   icône : id dans PG.ICONES · desc : info-bulle · type : sélecteur */
 PG.OUTILS = {
   monde: [
-    { id: 'terrain', nom: 'Pinceau de terrain', type: 'select_terrains' },
-    { id: 'elever', nom: '⬆ Élever', desc: 'Monte le terrain (eau → terre)' },
-    { id: 'abaisser', nom: '⬇ Abaisser', desc: 'Creuse (terre → eau)' },
-    { id: 'arbre', nom: '🌳 Graine d\u2019arbre', type: 'plante', terrain: 'foret' },
-    { id: 'lac', nom: '💧 Lac', type: 'creuse' },
-    { id: 'riviere', nom: '🏞️ Rivière', desc: 'Trace une rivière vers le bas' },
-    { id: 'volcan', nom: '🌋 Volcan', type: 'volcan' }
+    { id: 'terrain', nom: 'Pinceau de terrain', icone: 'pinceau', type: 'select_terrains', desc: 'Peignez le terrain choisi (voir les tuiles ci-dessous)' },
+    { id: 'elever', nom: 'Élever', icone: 'monter', desc: 'Monte le terrain (eau → terre, terre → montagne)' },
+    { id: 'abaisser', nom: 'Abaisser', icone: 'descendre', desc: 'Creuse (terre → eau)' },
+    { id: 'arbre', nom: 'Graine d\u2019arbre', icone: 'arbre', type: 'plante', terrain: 'foret', desc: 'Plante une forêt sur les terres fertiles' },
+    { id: 'lac', nom: 'Lac', icone: 'goutte', type: 'creuse', desc: 'Creuse un plan d\u2019eau' },
+    { id: 'riviere', nom: 'Rivière', icone: 'riviere', desc: 'Trace une rivière qui coule vers le bas' },
+    { id: 'volcan', nom: 'Volcan', icone: 'volcan', type: 'volcan', desc: 'Dresse un volcan crachant la lave' }
   ],
   royaumes: [
-    { id: 'village', nom: '🏘️ Poser un village', type: 'select_especes_civ' },
-    { id: 'royaume_edit', nom: '✏️ Éditer un royaume', desc: 'Clic sur un territoire : nom, bannière, couleur…' },
-    { id: 'fusion', nom: '🤝 Fusionner', desc: 'Clic sur deux royaumes' },
-    { id: 'diviser', nom: '✂️ Diviser', desc: 'Clic sur un royaume' }
-  ],
-  creatures: [
-    { id: 'creature', nom: 'Créature', type: 'select_especes' }
+    { id: 'village', nom: 'Poser un village', icone: 'hutte', type: 'select_especes_civ', desc: 'Fonde un village de l\u2019espèce choisie' },
+    { id: 'royaume_edit', nom: 'Éditer un royaume', icone: 'crayon', desc: 'Clic sur un territoire : nom, bannière, couleur…' },
+    { id: 'fusion', nom: 'Fusionner', icone: 'fusion', desc: 'Clic sur deux royaumes pour les réunir' },
+    { id: 'diviser', nom: 'Diviser', icone: 'ciseaux', desc: 'Clic sur un royaume : une partie fait sécession' }
   ],
   desastres: [
-    { id: 'foudre', nom: '⚡ Foudre', desastre: 'foudre' },
-    { id: 'meteorite', nom: '☄️ Météorite', desastre: 'meteorite' },
-    { id: 'tremblement', nom: '🫨 Tremblement', desastre: 'tremblement' },
-    { id: 'eruption', nom: '🌋 Éruption', desastre: 'eruption' },
-    { id: 'tsunami', nom: '🌊 Tsunami', desastre: 'tsunami' },
-    { id: 'tempete_feu', nom: '🔥 Tempête de feu', desastre: 'tempete_feu' },
-    { id: 'pluie_acide', nom: '🧪 Pluie acide', desastre: 'pluie_acide' },
-    { id: 'peste', nom: '🦠 Peste', desastre: 'peste' },
-    { id: 'canicule', nom: '🥵 Canicule', global: 'canicule' },
-    { id: 'ere_glaciaire', nom: '🧊 Ère glaciaire', global: 'ere_glaciaire' }
+    { id: 'foudre', nom: 'Foudre', icone: 'foudre', desastre: 'foudre', desc: 'Un éclair dévastateur' },
+    { id: 'meteorite', nom: 'Météorite', icone: 'meteorite', desastre: 'meteorite', desc: 'Une roche enflammée tombe du ciel' },
+    { id: 'tremblement', nom: 'Tremblement', icone: 'fissure', desastre: 'tremblement', desc: 'Le sol se fissure' },
+    { id: 'eruption', nom: 'Éruption', icone: 'volcan', desastre: 'eruption', desc: 'Un volcan jaillit de la terre' },
+    { id: 'tsunami', nom: 'Tsunami', icone: 'tsunami', desastre: 'tsunami', desc: 'Une vague géante dévaste les côtes' },
+    { id: 'tempete_feu', nom: 'Tempête de feu', icone: 'flamme', desastre: 'tempete_feu', desc: 'Les flammes se propagent' },
+    { id: 'pluie_acide', nom: 'Pluie acide', icone: 'acide', desastre: 'pluie_acide', desc: 'Une pluie corrosive ronge tout' },
+    { id: 'peste', nom: 'Peste', icone: 'crane', desastre: 'peste', desc: 'Une épidémie se déclare' },
+    { id: 'canicule', nom: 'Canicule', icone: 'soleil', global: 'canicule', desc: 'Chaleur extrême sur tout le monde' },
+    { id: 'ere_glaciaire', nom: 'Ère glaciaire', icone: 'flocon', global: 'ere_glaciaire', desc: 'Le gel s\u2019installe partout' }
   ],
   destruction: [
-    { id: 'bombe', nom: '💣 Bombe', bombe: 'bombe' },
-    { id: 'bombe_plasma', nom: '🟣 Plasma', bombe: 'bombe_plasma' },
-    { id: 'bombe_annihilation', nom: '🕳️ Annihilation', bombe: 'bombe_annihilation' },
-    { id: 'tnt', nom: '🧨 TNT', bombe: 'tnt' },
-    { id: 'tnt_marine', nom: '🌊 TNT marine', bombe: 'tnt_marine' }
+    { id: 'bombe', nom: 'Bombe', icone: 'bombe', bombe: 'bombe', desc: 'Explosion classique : tout est détruit' },
+    { id: 'bombe_plasma', nom: 'Bombe au plasma', icone: 'plasma', bombe: 'bombe_plasma', desc: 'Brûle les créatures sans détruire le sol' },
+    { id: 'bombe_annihilation', nom: 'Annihilation', icone: 'trou', bombe: 'bombe_annihilation', desc: 'Efface sol et eau : le néant' },
+    { id: 'tnt', nom: 'TNT', icone: 'tnt', bombe: 'tnt', desc: 'Explose au contact du feu' },
+    { id: 'tnt_marine', nom: 'TNT marine', icone: 'bombe_marine', bombe: 'tnt_marine', desc: 'Explose au contact de l\u2019eau' }
   ]
 };
 
-/* Construit la barre d'outils dans le conteneur */
+/* Icône de chaque onglet du dock */
+PG.ONGLETS = [
+  ['monde', 'Monde', 'monde'],
+  ['royaumes', 'Royaumes', 'chateau'],
+  ['creatures', 'Créatures', 'patte'],
+  ['desastres', 'Désastres', 'tempete'],
+  ['destruction', 'Destruction', 'boom'],
+  ['temps', 'Temps', 'sablier']
+];
+
+/* Construit le dock : rangée d'onglets + zone de contenu */
 PG.construireBarreOutils = function (conteneur) {
   conteneur.innerHTML = '';
-  const defs = [
-    ['monde', '🌍 Monde'], ['royaumes', '🏰 Royaumes'], ['creatures', '🐾 Créatures'],
-    ['desastres', '🌩️ Désastres'], ['destruction', '💥 Destruction'], ['temps', '⏳ Temps']
-  ];
-  for (const [id, nom] of defs) {
+  const onglets = document.createElement('div');
+  onglets.className = 'onglets';
+  for (const [id, nom, icone] of PG.ONGLETS) {
     const b = document.createElement('button');
     b.className = 'onglet';
-    b.textContent = nom;
-    b.onclick = () => PG.ouvrirOnglet(id);
     b.dataset.onglet = id;
-    conteneur.appendChild(b);
+    b.title = nom;
+    b.appendChild(PG.imgDepuisURL(PG.iconeURL(icone, 20), 20, nom));
+    const span = document.createElement('span');
+    span.textContent = nom;
+    b.appendChild(span);
+    b.onclick = () => PG.ouvrirOnglet(id);
+    onglets.appendChild(b);
   }
-  /* options communes : taille du pinceau */
-  const opts = document.createElement('div');
-  opts.id = 'options-outil';
-  opts.className = 'options-outil';
-  conteneur.parentNode.insertBefore(opts, conteneur.nextSibling);
+  conteneur.appendChild(onglets);
+  const grille = document.createElement('div');
+  grille.id = 'outils-grille';
+  grille.className = 'outils-grille';
+  conteneur.appendChild(grille);
   PG.ouvrirOnglet('monde');
 };
 
+/* ---------- Construction du contenu d'un onglet ---------- */
 PG.ouvrirOnglet = function (id) {
+  PG._ongletActif = id;
   document.querySelectorAll('.onglet').forEach(b =>
     b.classList.toggle('actif', b.dataset.onglet === id));
-  const barre = document.getElementById('outils-liste');
+  const barre = document.getElementById('outils-grille');
   barre.innerHTML = '';
-  if (id === 'temps') { PG.construireOngletTemps(barre); return; }
+  if (id === 'temps') { PG.construireOngletTemps(barre); PG.afficherOptions(); return; }
+  if (id === 'creatures') {
+    /* Onglet spécial : une carte d'outils + la grille de TOUTES les espèces */
+    const outil = { id: 'creature', nom: 'Créature', icone: 'patte', type: 'select_especes', espece: 'humain' };
+    PG.OUTILS.creatures = [outil];
+    PG.ajouterCarteOutil(barre, outil, id);
+    PG.ajouterGrilleEspeces(barre, outil, id, PG.DATA.especes);
+    PG.afficherOptions();
+    return;
+  }
   for (const o of PG.OUTILS[id]) {
-    const b = document.createElement('button');
-    b.className = 'outil';
-    b.textContent = o.nom;
-    if (o.desc) b.title = o.desc;
-    b.onclick = () => PG.choisirOutil(o, id, b);
-    barre.appendChild(b);
     if (o.type === 'select_terrains') {
-      const sel = document.createElement('select');
-      sel.className = 'sel-terrain';
-      for (const t of PG.TERRAINS) {
-        const op = document.createElement('option');
-        op.value = t.id; op.textContent = t.nom;
-        sel.appendChild(op);
-      }
-      sel.value = 'plaine';
-      sel.onchange = () => { o.terrain = sel.value; PG.choisirOutil(o, id, b); };
-      barre.appendChild(sel);
-    }
-    if (o.type === 'select_especes' || o.type === 'select_especes_civ') {
-      const sel = document.createElement('select');
-      for (const e of PG.DATA.especes) {
-        if (o.type === 'select_especes_civ' && e.type !== 'civilise') continue;
-        const op = document.createElement('option');
-        op.value = e.id; op.textContent = e.nom;
-        sel.appendChild(op);
-      }
-      sel.onchange = () => { o.espece = sel.value; PG.choisirOutil(o, id, b); };
-      o.espece = sel.value;
-      barre.appendChild(sel);
-      if (o.type === 'select_especes') PG.ajouterChoixQuantite(barre, o);
+      /* Carte + grille des terrains à peindre */
+      PG.ajouterCarteOutil(barre, o, id);
+      PG.ajouterGrilleTerrains(barre, o, id);
+    } else if (o.type === 'select_especes_civ') {
+      /* Carte + grille des espèces civilisées */
+      PG.ajouterCarteOutil(barre, o, id);
+      PG.ajouterGrilleEspeces(barre, o, id);
+    } else {
+      PG.ajouterCarteOutil(barre, o, id);
     }
   }
+  PG.afficherOptions();
 };
 
-/* Choix de quantité (1 / 10 / 100) pour l'apparition de créatures */
-PG.ajouterChoixQuantite = function (barre, outil) {
-  const g = document.createElement('span');
-  g.className = 'groupe-quantite';
-  for (const q of [1, 10, 100]) {
+/* Une carte d'outil : icône + nom + info-bulle */
+PG.ajouterCarteOutil = function (barre, o, onglet) {
+  const b = document.createElement('button');
+  b.className = 'outil';
+  b.dataset.outilId = o.id;
+  b.title = o.desc || o.nom;
+  b.appendChild(PG.imgDepuisURL(PG.iconeURL(o.icone || 'pinceau', 26), 26, o.nom));
+  const span = document.createElement('span');
+  span.textContent = o.nom;
+  b.appendChild(span);
+  b.onclick = () => PG.choisirOutil(o, onglet, b);
+  barre.appendChild(b);
+  return b;
+};
+
+/* Grille des terrains : chaque tuile colorée peint ce terrain */
+PG.ajouterGrilleTerrains = function (barre, outil) {
+  const g = document.createElement('div');
+  g.className = 'sous-grille grille-terrains';
+  for (const t of PG.TERRAINS) {
     const b = document.createElement('button');
-    b.textContent = '×' + q;
-    b.className = 'btn-quantite' + (PG.quantite === q ? ' actif' : '');
+    b.className = 'carte-terrain';
+    b.title = t.nom;
+    b.dataset.terrain = t.id;
+    b.appendChild(PG.imgDepuisURL(PG.iconeTerrainURL(t, 26), 26, t.nom));
+    const span = document.createElement('span');
+    span.textContent = t.nom;
+    b.appendChild(span);
     b.onclick = () => {
-      PG.quantite = q;
-      g.querySelectorAll('.btn-quantite').forEach(x => x.classList.toggle('actif', x === b));
+      outil.terrain = t.id;
+      PG.choisirOutil({ ...outil, nom: 'Pinceau : ' + t.nom, icone: 'pinceau', terrain: t.id }, 'monde', null);
+      g.querySelectorAll('.carte-terrain').forEach(x => x.classList.toggle('actif', x === b));
     };
     g.appendChild(b);
   }
   barre.appendChild(g);
 };
 
+/* Grille des espèces : chaque carte montre le sprite de la créature */
+PG.ajouterGrilleEspeces = function (barre, outil, onglet, liste) {
+  const especes = liste || PG.DATA.especes.filter(e =>
+    outil.type === 'select_especes_civ' ? e.type === 'civilise' : true);
+  const g = document.createElement('div');
+  g.className = 'sous-grille grille-especes';
+  for (const e of especes) {
+    const b = document.createElement('button');
+    b.className = 'carte-espece';
+    b.title = `${e.nom} — PV ${e.pv} · ATQ ${e.atk} · ${e.regime}`;
+    b.dataset.espece = e.id;
+    b.appendChild(PG.imgDepuisURL(PG.iconeEspeceURL(e.id, 30), 30, e.nom));
+    const span = document.createElement('span');
+    span.textContent = e.nom;
+    b.appendChild(span);
+    b.onclick = () => {
+      outil.espece = e.id;
+      const o = { ...outil, nom: outil.id === 'village' ? 'Village : ' + e.nom : 'Créature : ' + e.nom, espece: e.id };
+      PG.choisirOutil(o, onglet, null);
+      g.querySelectorAll('.carte-espece').forEach(x => x.classList.toggle('actif', x === b));
+    };
+    g.appendChild(b);
+  }
+  barre.appendChild(g);
+};
+
+/* ---------- Options sous la grille : pinceau + quantité ---------- */
+PG.afficherOptions = function () {
+  const o = document.getElementById('options-outil');
+  o.innerHTML = '';
+  if (!PG.outilActif) {
+    o.innerHTML = '<span class="indice">Mode inspecteur : cliquez une tuile, une créature, un village ou un royaume.</span>';
+    return;
+  }
+  const etiq = document.createElement('span');
+  etiq.className = 'outil-nom';
+  etiq.textContent = PG.outilActif.nom;
+  o.appendChild(etiq);
+  /* Pinceau (inutile pour les désastres globaux) */
+  if (!PG.outilActif.global) {
+    const lab = document.createElement('span');
+    lab.className = 'indice';
+    lab.textContent = 'Pinceau';
+    const inp = document.createElement('input');
+    inp.type = 'range'; inp.min = 1; inp.max = 100; inp.value = PG.taillePinceau;
+    const val = document.createElement('span');
+    val.className = 'val-pinceau';
+    val.textContent = PG.taillePinceau;
+    inp.oninput = () => { PG.taillePinceau = +inp.value; val.textContent = inp.value; };
+    o.appendChild(lab); o.appendChild(inp); o.appendChild(val);
+  }
+  /* Quantité pour l'apparition de créatures */
+  if (PG.outilActif.id === 'creature') {
+    const lab = document.createElement('span');
+    lab.className = 'indice';
+    lab.textContent = 'Quantité';
+    const g = document.createElement('span');
+    g.className = 'groupe-quantite';
+    for (const q of [1, 10, 100]) {
+      const b = document.createElement('button');
+      b.textContent = '×' + q;
+      b.className = 'btn-quantite' + (PG.quantite === q ? ' actif' : '');
+      b.onclick = () => {
+        PG.quantite = q;
+        g.querySelectorAll('.btn-quantite').forEach(x => x.classList.toggle('actif', x === b));
+      };
+      g.appendChild(b);
+    }
+    o.appendChild(lab); o.appendChild(g);
+  }
+};
+
 PG.choisirOutil = function (outil, onglet, bouton) {
   document.querySelectorAll('.outil').forEach(b => b.classList.remove('actif'));
   if (bouton) bouton.classList.add('actif');
+  /* désélectionne les cartes espèces/terrains des autres grilles */
+  document.querySelectorAll('.carte-espece, .carte-terrain').forEach(b => {
+    const garde = outil.espece && b.dataset.espece === outil.espece;
+    const gardeT = outil.terrain && b.dataset.terrain === outil.terrain && outil.id === 'terrain';
+    b.classList.toggle('actif', !!(garde || gardeT));
+  });
   PG.outilActif = { ...outil, onglet };
   PG.modeInspecteur = false;
   PG.majBoutons();
   PG.afficherOptions();
-};
-
-/* Options sous la barre : taille du pinceau + rappel de l'outil */
-PG.afficherOptions = function () {
-  const o = document.getElementById('options-outil');
-  if (!PG.outilActif) { o.innerHTML = '<span class="indice">Mode inspecteur : cliquez une tuile, créature ou royaume.</span>'; return; }
-  o.innerHTML = `<span class="indice">${PG.outilActif.nom} — pinceau :</span>`;
-  const inp = document.createElement('input');
-  inp.type = 'range'; inp.min = 1; inp.max = 100; inp.value = PG.taillePinceau;
-  const lab = document.createElement('span');
-  lab.textContent = PG.taillePinceau;
-  inp.oninput = () => { PG.taillePinceau = +inp.value; lab.textContent = inp.value; };
-  o.appendChild(inp); o.appendChild(lab);
 };
 
 /* ---------- Application des outils ---------- */
@@ -309,22 +402,30 @@ PG.construireOngletTemps = function (barre) {
   for (const v of vitesses) {
     const b = document.createElement('button');
     b.className = 'outil btn-vitesse' + (PG.parametres.vitesse === v ? ' actif' : '');
-    b.textContent = v === 0 ? '⏸ Pause' : '×' + v;
+    b.dataset.vitesse = v;
+    b.title = v === 0 ? 'Mettre la simulation en pause' : 'Vitesse ×' + v;
+    const icone = v === 0 ? 'pause' : 'lecture';
+    b.appendChild(PG.imgDepuisURL(PG.iconeURL(icone, 18), 18, 'v'));
+    const span = document.createElement('span');
+    span.textContent = v === 0 ? 'Pause' : '×' + v;
+    b.appendChild(span);
     b.onclick = () => { PG.parametres.vitesse = v; PG.majBoutons(); };
     barre.appendChild(b);
   }
   const sep = document.createElement('span');
-  sep.className = 'indice';
+  sep.className = 'indice separateur';
   sep.textContent = 'Année du monde :';
   barre.appendChild(sep);
   const moins = document.createElement('button');
   moins.className = 'outil';
-  moins.textContent = '◀ Année −10';
+  moins.title = 'Reculer le calendrier de 10 ans';
+  moins.textContent = '◀ −10 ans';
   moins.onclick = () => { PG.monde.anneeDepart -= 10; PG.notifier('Le calendrier recule…'); };
   barre.appendChild(moins);
   const plus = document.createElement('button');
   plus.className = 'outil';
-  plus.textContent = 'Année +10 ▶';
+  plus.title = 'Avancer le calendrier de 10 ans';
+  plus.textContent = '+10 ans ▶';
   plus.onclick = () => { PG.monde.anneeDepart += 10; PG.notifier('Le calendrier avance…'); };
   barre.appendChild(plus);
   const eres = document.createElement('div');
@@ -337,12 +438,22 @@ PG.construireOngletTemps = function (barre) {
 /* ---------- Boutons d'état (pause, inspecteur…) ---------- */
 PG.majBoutons = function () {
   const btnPause = document.getElementById('btn-pause');
-  if (btnPause) btnPause.textContent = PG.parametres.vitesse === 0 ? '▶ Reprendre' : '⏸ Pause';
+  if (btnPause) {
+    const enPause = PG.parametres.vitesse === 0;
+    /* on ne touche qu'au libellé et à l'icône : la structure du bouton reste intacte */
+    const txt = btnPause.querySelector('.txt');
+    if (txt) txt.textContent = enPause ? 'Reprendre' : 'Pause';
+    btnPause.classList.toggle('actif', enPause);
+    const img = btnPause.querySelector('img.ico-img');
+    if (img) {
+      img.src = PG.iconeURL(enPause ? 'lecture' : 'pause', 16);
+      img.alt = enPause ? 'lecture' : 'pause';
+    }
+  }
   const btnInsp = document.getElementById('btn-inspecteur');
   if (btnInsp) btnInsp.classList.toggle('actif', PG.modeInspecteur);
   document.querySelectorAll('.btn-vitesse').forEach(b =>
-    b.classList.toggle('actif', b.textContent === '×' + PG.parametres.vitesse ||
-      (PG.parametres.vitesse === 0 && b.textContent.startsWith('⏸'))));
+    b.classList.toggle('actif', +b.dataset.vitesse === PG.parametres.vitesse));
 };
 
 PG.basculerPause = function () {
