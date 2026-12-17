@@ -176,11 +176,16 @@ PG.ajouterGrilleEspeces = function (barre, outil, onglet, liste) {
     const span = document.createElement('span');
     span.textContent = e.nom;
     b.appendChild(span);
+    /* Onglet Créatures : la fiche de création s'ouvre (stats à remplir).
+       Village (Royaumes) : sélection directe. */
     b.onclick = () => {
-      outil.espece = e.id;
-      const o = { ...outil, nom: outil.id === 'village' ? 'Village : ' + e.nom : 'Créature : ' + e.nom, espece: e.id };
-      PG.choisirOutil(o, onglet, null);
-      g.querySelectorAll('.carte-espece').forEach(x => x.classList.toggle('actif', x === b));
+      if (outil.id === 'creature') PG.ouvrirFicheCreation(e, b);
+      else {
+        outil.espece = e.id;
+        const o = { ...outil, nom: 'Village : ' + e.nom, espece: e.id };
+        PG.choisirOutil(o, onglet, null);
+        g.querySelectorAll('.carte-espece').forEach(x => x.classList.toggle('actif', x === b));
+      }
     };
     g.appendChild(b);
   }
@@ -217,20 +222,142 @@ PG.afficherOptions = function () {
     const lab = document.createElement('span');
     lab.className = 'indice';
     lab.textContent = 'Quantité';
-    const g = document.createElement('span');
-    g.className = 'groupe-quantite';
-    for (const q of [1, 10, 100]) {
-      const b = document.createElement('button');
-      b.textContent = '×' + q;
-      b.className = 'btn-quantite' + (PG.quantite === q ? ' actif' : '');
-      b.onclick = () => {
-        PG.quantite = q;
-        g.querySelectorAll('.btn-quantite').forEach(x => x.classList.toggle('actif', x === b));
-      };
-      g.appendChild(b);
-    }
-    o.appendChild(lab); o.appendChild(g);
+    const val = document.createElement('span');
+    val.textContent = '×' + PG.quantite;
+    val.className = 'val-pinceau';
+    o.appendChild(lab); o.appendChild(val);
+    /* rouvrir la fiche de création pour modifier les stats */
+    const fiche = document.createElement('button');
+    fiche.className = 'btn-action';
+    fiche.textContent = '⚙ Modifier la fiche';
+    fiche.onclick = () => {
+      const esp = PG.especeParId(PG.outilActif.espece || 'humain');
+      if (esp) PG.ouvrirFicheCreation(esp);
+    };
+    o.appendChild(fiche);
   }
+};
+
+/* ---------- Fiche de création d'un personnage ----------
+   Ouverte au clic sur une icône d'espèce (onglet Créatures) :
+   le dieu y règle les stats de la créature avant de la poser
+   sur la carte. */
+PG.ouvrirFicheCreation = function (esp, carteCliquee) {
+  /* une seule fiche à la fois */
+  const ancienne = document.getElementById('modale-creation-perso');
+  if (ancienne) ancienne.remove();
+
+  const fond = document.createElement('div');
+  fond.className = 'modale ouvert';
+  fond.id = 'modale-creation-perso';
+  const boite = document.createElement('div');
+  boite.className = 'modale-boite';
+  fond.appendChild(boite);
+
+  const titre = document.createElement('div');
+  titre.className = 'modale-titre';
+  const titreG = document.createElement('span');
+  titreG.appendChild(PG.imgDepuisURL(PG.iconeEspeceURL(esp.id, 22), 22, esp.nom));
+  titreG.appendChild(document.createTextNode(' Créer : ' + esp.nom));
+  const croix = document.createElement('button');
+  croix.className = 'fermer-modale';
+  croix.textContent = '✕';
+  croix.onclick = () => fond.remove();
+  titre.appendChild(titreG); titre.appendChild(croix);
+  boite.appendChild(titre);
+
+  const corps = document.createElement('div');
+  corps.className = 'corps defile';
+  boite.appendChild(corps);
+  const info = document.createElement('div');
+  info.className = 'indice';
+  info.style.marginBottom = '8px';
+  info.textContent = 'Réglez les stats du personnage, puis validez et cliquez la carte pour le faire apparaître.';
+  corps.appendChild(info);
+
+  const st = PG.outilActif && PG.outilActif.espece === esp.id && PG.outilActif.stats
+    ? PG.outilActif.stats : {};
+
+  /* champs (réutilise les helpers de l'inspecteur) */
+  const valeurs = { arme: st.arme ?? null, sexe: st.sexe ?? 'alea', hero: st.hero ?? false };
+  const qte = PG.champNombre(corps, 'Quantité', st.quantite ?? PG.quantite, v => { valeurs.quantite = PG.clamp(Math.round(v), 1, 1000); });
+  const inpQte = qte.querySelector('input');
+  PG.champTexte(corps, 'Nom (vide = aléatoire)', st.nom ?? '', v => { valeurs.nom = v.trim(); });
+  PG.champNombre(corps, 'Points de vie', st.pv ?? esp.pv, v => { valeurs.pv = Math.max(1, v); });
+  PG.champNombre(corps, 'Attaque', st.atk ?? esp.atk, v => { valeurs.atk = v; });
+  PG.champNombre(corps, 'Défense', st.def ?? esp.def, v => { valeurs.def = v; });
+  PG.champNombre(corps, 'Vitesse (tuiles/s)', st.vit ?? esp.vit, v => { valeurs.vit = Math.max(0, v); }, 0.1);
+  PG.champNombre(corps, 'Fertilité (0 à 1)', st.fert ?? esp.fert, v => { valeurs.fert = PG.clamp(v, 0, 1); }, 0.05);
+
+  /* arme de départ */
+  const lArme = document.createElement('label');
+  lArme.className = 'champ';
+  lArme.innerHTML = '<span>Arme de départ</span>';
+  const selArme = document.createElement('select');
+  const armes = [['', 'Aucune']].concat(Object.entries(PG.ARMES).map(([id, a]) => [id, a.nom]));
+  for (const [id, nom] of armes) {
+    const op = document.createElement('option');
+    op.value = id; op.textContent = nom;
+    selArme.appendChild(op);
+  }
+  selArme.value = valeurs.arme || '';
+  selArme.onchange = () => { valeurs.arme = selArme.value || null; };
+  lArme.appendChild(selArme);
+  corps.appendChild(lArme);
+
+  /* sexe */
+  const lSexe = document.createElement('label');
+  lSexe.className = 'champ';
+  lSexe.innerHTML = '<span>Sexe</span>';
+  const selSexe = document.createElement('select');
+  for (const [id, nom] of [['alea', 'Aléatoire'], ['M', 'Mâle'], ['F', 'Femelle']]) {
+    const op = document.createElement('option');
+    op.value = id; op.textContent = nom;
+    selSexe.appendChild(op);
+  }
+  selSexe.value = valeurs.sexe;
+  selSexe.onchange = () => { valeurs.sexe = selSexe.value; };
+  lSexe.appendChild(selSexe);
+  corps.appendChild(lSexe);
+
+  /* naître héros (aura dorée) */
+  const lHero = document.createElement('label');
+  lHero.className = 'champ bascule';
+  lHero.innerHTML = `<span>Naître héros (aura dorée, plus fort)</span>`;
+  const chkHero = document.createElement('input');
+  chkHero.type = 'checkbox'; chkHero.checked = valeurs.hero;
+  chkHero.onchange = () => { valeurs.hero = chkHero.checked; };
+  lHero.appendChild(chkHero);
+  corps.appendChild(lHero);
+
+  /* boutons */
+  const gr = document.createElement('div');
+  gr.className = 'grille-actions';
+  const ok = document.createElement('button');
+  ok.className = 'btn-action or';
+  ok.textContent = '✨ Valider — puis cliquez la carte';
+  ok.onclick = () => {
+    PG.quantite = PG.clamp(parseInt(inpQte.value, 10) || 1, 1, 1000);
+    PG.choisirOutil({
+      id: 'creature', nom: 'Créature : ' + esp.nom, icone: 'patte',
+      type: 'select_especes', espece: esp.id, stats: { ...valeurs }
+    }, 'creatures', null);
+    /* met en évidence la carte de l'espèce choisie */
+    document.querySelectorAll('.carte-espece').forEach(x =>
+      x.classList.toggle('actif', x.dataset.espece === esp.id));
+    fond.remove();
+    PG.notifier(`Cliquez sur la carte pour faire apparaître ${PG.quantite} × ${esp.nom}.`);
+  };
+  const annuler = document.createElement('button');
+  annuler.className = 'btn-action';
+  annuler.textContent = 'Annuler';
+  annuler.onclick = () => fond.remove();
+  gr.appendChild(ok); gr.appendChild(annuler);
+  corps.appendChild(gr);
+
+  /* clic sur le fond = fermer */
+  fond.addEventListener('mousedown', (e) => { if (e.target === fond) fond.remove(); });
+  document.body.appendChild(fond);
 };
 
 PG.choisirOutil = function (outil, onglet, bouton) {
@@ -335,6 +462,7 @@ PG.appliquerOutil = function (x, y, alt) {
     }
     case 'creature': {
       const esp = o.espece || 'humain';
+      const st = o.stats || {};
       /* ne jamais faire apparaître sur l'eau : cherche une tuile marchable */
       const spot = PG.trouverTuileMarchable(m, x, y, Math.max(1, r) + 4);
       if (!spot) { PG.notifier('Pas de terre ferme ici — cliquez près d\u2019une côte.'); break; }
@@ -342,7 +470,13 @@ PG.appliquerOutil = function (x, y, alt) {
         const rx = spot.x + PG.rng.int(-Math.max(1, r), Math.max(1, r));
         const ry = spot.y + PG.rng.int(-Math.max(1, r), Math.max(1, r));
         const px = PG.trouverTuileMarchable(m, PG.clamp(rx, 0, carte.l - 1), PG.clamp(ry, 0, carte.h - 1), 3);
-        PG.creerCreature(m, esp, px ? px.x : spot.x, px ? px.y : spot.y);
+        const c = PG.creerCreature(m, esp, px ? px.x : spot.x, px ? px.y : spot.y, {
+          arme: st.arme ?? null,
+          pv: st.pv, atk: st.atk, def: st.def, vit: st.vit, fert: st.fert,
+          sexe: st.sexe && st.sexe !== 'alea' ? st.sexe : undefined,
+          nom: st.nom && PG.quantite === 1 ? st.nom : (st.nom ? st.nom + ' ' + (i + 1) : undefined)
+        });
+        if (c && st.hero) PG.promouvoirHero(c);
       }
       break;
     }

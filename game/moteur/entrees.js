@@ -52,6 +52,11 @@ PG.entrees = {
       if (tuile) PG.inspecter(tuile.x, tuile.y);
       return;
     }
+    /* Clic direct sur un personnage : sa fiche s'ouvre, même avec un
+       outil actif (peindre juste à côté pour viser le sol) */
+    const tuileC = PG.Globe.actif ? PG.Globe.ecranVersTuile(p.sx, p.sy) : { x: p.monde.x, y: p.monde.y };
+    const crea = tuileC && PG.creaturePres(tuileC.x, tuileC.y, PG.Globe.actif ? 1.5 : 0.9);
+    if (crea) { PG.inspecterCreature(crea); return; }
     this.peint = true;
     this.clicCarteEcran(p);
   },

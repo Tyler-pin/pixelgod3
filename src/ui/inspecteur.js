@@ -5,6 +5,20 @@
    ============================================================ */
 window.PG = window.PG || {};
 
+/* Créature la plus proche d'un point (rayon en tuiles), ou null.
+   Utilisé par le clic direct : voir la fiche d'un personnage sans
+   changer d'outil. */
+PG.creaturePres = function (x, y, rayon = 0.9) {
+  const m = PG.monde;
+  if (!m || !m.creatures) return null;
+  let meilleure = null, bd = rayon * rayon;
+  for (const c of m.creatures) {
+    const d = (c.x - x) ** 2 + (c.y - y) ** 2;
+    if (d < bd) { bd = d; meilleure = c; }
+  }
+  return meilleure;
+};
+
 PG.inspecter = function (x, y) {
   const m = PG.monde;
   const carte = m.carte;
@@ -36,6 +50,7 @@ PG.champNombre = function (conteneur, label, valeur, onChange, pas = 1) {
   inp.onchange = () => onChange(parseFloat(inp.value) || 0);
   l.appendChild(inp);
   conteneur.appendChild(l);
+  return l;
 };
 PG.champTexte = function (conteneur, label, valeur, onChange) {
   const l = document.createElement('label');
